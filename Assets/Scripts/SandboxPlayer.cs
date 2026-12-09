@@ -1,33 +1,101 @@
 using UnityEngine;
 
 [RequireComponent(typeof(CharacterController))]
-public sealed class SandboxNpc : MonoBehaviour
+public sealed class SandboxPlayer : MonoBehaviour
 {
-    public int Id { get; private set; }
-    public float Health { get; private set; } = 100f;
-    public bool IsDead { get; private set; }
-    public bool InteractionOpen { get; set; }
+    public string WeaponName { get; private set; } = "AK-47";
+    public string AmmoText { get { return ammo + " / " + magazineSize; } }
+
+    private readonly string[] weapons = { "AK-47", "Glock", "Desert Eagle", "Sniper Rifle", "RPG", "Minigun", "Shotgun" };
+    private readonly int[] damage = { 24, 20, 42, 90, 120, 12, 55 };
+    private readonly float[] cooldown = { .12f, .25f, .42f, .8f, 1.1f, .055f, .65f };
 
     private CharacterController controller;
-    private Transform player;
-    private Transform leftArm, rightArm;
-    private bool handsUp, following, fleeing;
-    private float fleeTime, movementSpeed = 2.6f;
-    private Renderer bodyRenderer;
+    private Camera view;
+    private Transform viewModelRoot;
+    private AudioSource audioSource;
+    private AudioClip gunshotClip;
+    private float pitch, verticalVelocity, nextShot, recoil, walkPhase;
+    private int weaponIndex, ammo = 30, magazineSize = 30;
 
-    public void Initialize(int id, Material bodyMaterial)
+    private void Start()
     {
-        Id = id;
         controller = GetComponent<CharacterController>();
         controller.height = 1.8f;
-        controller.radius = .32f;
-        controller.center = new Vector3(0, .9f, 0);
-        BuildCharacter(bodyMaterial);
-        if (GetComponent<SandboxNpcHealthTag>() == null) gameObject.AddComponent<SandboxNpcHealthTag>();
-        player = SandboxGame.Instance != null && SandboxGame.Instance.Player != null ? SandboxGame.Instance.Player.transform : null;
+        controller.radius = .34f;
+        controller.center = new Vector3(0f, .9f, 0f);
+
+        GameObject cameraObject = new GameObject("Player Camera");
+        cameraObject.transform.SetParent(transform, false);
+        cameraObject.transform.localPosition = new Vector3(0f, 1.62f, 0f);
+        view = cameraObject.AddComponent<Camera>();
+        view.fieldOfView = 78f;
+        view.nearClipPlane = .03f;
+        view.tag = "MainCamera";
+
+        viewModelRoot = new GameObject("First Person Arms and Weapon").transform;
+        viewModelRoot.SetParent(view.transform, false);
+        BuildViewModel();
+
+        audioSource = gameObject.AddComponent<AudioSource>();
+        audioSource.playOnAwake = false;
+        audioSource.spatialBlend = 0f;
+        audioSource.volume = .8f;
+        gunshotClip = CreateGunshotClip();
+
+        Cursor.lockState = CursorLockMode.Locked;
+        Cursor.visible = false;
     }
 
-    private static Material MakeMaterial(string name, Color color, float metallic = 0f)
+    private void Update()
+    {
+        if (SandboxGame.Instance == null || SandboxGame.Instance.CurrentScreen != SandboxGame.Screen.Playing) return;
+
+        if (Cursor.lockState == CursorLockMode.Locked)
+        {
+            transform.Rotate(0f, Input.GetAxis("Mouse X") * 2.2f, 0f);
+            pitch = Mathf.Clamp(pitch - Input.GetAxis("Mouse Y") * 2.2f, -82f, 82f);
+            Move();
+            if (Input.GetMouseButton(0)) Fire();
+            if (Input.GetKeyDown(KeyCode.R)) Reload();
+            if (Input.GetKeyDown(KeyCode.G)) ThrowGrenade();
+            for (int i = 0; i < weapons.Length; i++)
+                if (Input.GetKeyDown(KeyCode.Alpha1 + i)) Equip(i);
+        }
+        UpdateCameraMotion();
+    }
+
+    private void Move()
+    {
+        float speed = Input.GetKey(KeyCode.LeftShift) ? 8f : 5f;
+        Vector3 input = new Vector3(Input.GetAxisRaw("Horizontal"), 0f, Input.GetAxisRaw("Vertical"));
+        Vector3 movement = transform.right * input.x + transform.forward * input.z;
+        if (movement.sqrMagnitude > 1f) movement.Normalize();
+        if (controller.isGrounded)
+        {
+            verticalVelocity = -1f;
+            if (Input.GetKeyDown(KeyCode.Space)) verticalVelocity = 7f;
+        }
+        verticalVelocity -= 20f * Time.deltaTime;
+        controller.Move((movement * speed + Vector3.up * verticalVelocity) * Time.deltaTime);
+        walkPhase += input.sqrMagnitude * Time.deltaTime * (Input.GetKey(KeyCode.LeftShift) ? 13f : 9f);
+    }
+
+    private void UpdateCameraMotion()
+    {
+        if (view == null) return;
+        recoil = Mathf.Lerp(recoil, 0f, Time.deltaTime * 8f);
+        float moving = Mathf.Clamp01(new Vector2(Input.GetAxisRaw("Horizontal"), Input.GetAxisRaw("Vertical")).magnitude);
+        float bob = moving * Mathf.Sin(walkPhase) * .014f;
+        float sway = moving * Mathf.Cos(walkPhase * .5f) * .01f;
+        view.transform.localRotation = Quaternion.Euler(pitch + recoil + Mathf.Sin(Time.time * 17f) * moving * .10f, 0f, 0f);
+        if (viewModelRoot == null) return;
+        Vector3 wantedPosition = new Vector3(.26f + sway, -.23f + bob, .55f);
+        viewModelRoot.localPosition = Vector3.Lerp(viewModelRoot.localPosition, wantedPosition, Time.deltaTime * 12f);
+        viewModelRoot.localRotation = Quaternion.Slerp(viewModelRoot.localRotation, Quaternion.Euler(-bob * 90f, sway * 100f, -sway * 100f), Time.deltaTime * 12f);
+    }
+
+    private static Material CreateMaterial(string name, Color color, float metallic = 0f)
     {
         Shader shader = Shader.Find("Universal Render Pipeline/Lit");
         if (shader == null) shader = Shader.Find("Standard");
@@ -39,175 +107,198 @@ public sealed class SandboxNpc : MonoBehaviour
         return material;
     }
 
-    private void BuildCharacter(Material fallback)
+    private static GameObject AddViewPart(Transform parent, PrimitiveType shape, string partName, Vector3 position, Vector3 scale, Material material)
     {
-        Material jacket = MakeMaterial("NPC field jacket", new Color(.18f, .22f, .16f));
-        Material vest = MakeMaterial("NPC plate carrier", new Color(.10f, .13f, .10f));
-        Material pants = MakeMaterial("NPC field trousers", new Color(.20f, .21f, .17f));
-        Material dark = MakeMaterial("NPC boots and gloves", new Color(.055f, .06f, .055f));
-        Material skin = MakeMaterial("NPC skin", new Color(.48f, .32f, .23f));
-        Material metal = MakeMaterial("NPC equipment metal", new Color(.16f, .18f, .16f), .45f);
-
-        GameObject detailed = Resources.Load<GameObject>("Generated/Sandbox_NPC");
-        if (detailed != null)
-        {
-            GameObject model = Instantiate(detailed, transform, false);
-            model.name = "Tactical NPC model";
-            model.transform.localPosition = new Vector3(0, .9f, 0);
-            model.transform.localRotation = Quaternion.Euler(0, 0, 0);
-            bodyRenderer = model.GetComponentInChildren<Renderer>();
-            return;
-        }
-
-        // Runtime-built high-contrast tactical silhouette: visible even if Blender assets are absent.
-        AddPart(PrimitiveType.Capsule, "Field jacket", new Vector3(0, .96f, 0), new Vector3(.57f, .66f, .34f), jacket, out bodyRenderer);
-        AddPart(PrimitiveType.Cube, "Plate carrier", new Vector3(0, 1.00f, .19f), new Vector3(.47f, .46f, .12f), vest, out _);
-        AddPart(PrimitiveType.Sphere, "Head", new Vector3(0, 1.79f, 0), new Vector3(.25f, .31f, .24f), skin, out _);
-        AddPart(PrimitiveType.Sphere, "Tactical helmet", new Vector3(0, 2.02f, -.015f), new Vector3(.29f, .16f, .27f), dark, out _);
-        AddPart(PrimitiveType.Cube, "Helmet front mount", new Vector3(0, 1.99f, .24f), new Vector3(.21f, .055f, .045f), metal, out _);
-        leftArm = AddPart(PrimitiveType.Capsule, "Left sleeve", new Vector3(-.43f, 1.06f, 0), new Vector3(.20f, .56f, .21f), jacket, out _);
-        rightArm = AddPart(PrimitiveType.Capsule, "Right sleeve", new Vector3(.43f, 1.06f, 0), new Vector3(.20f, .56f, .21f), jacket, out _);
-        AddPart(PrimitiveType.Capsule, "Left trouser leg", new Vector3(-.16f, .40f, 0), new Vector3(.22f, .68f, .25f), pants, out _);
-        AddPart(PrimitiveType.Capsule, "Right trouser leg", new Vector3(.16f, .40f, 0), new Vector3(.22f, .68f, .25f), pants, out _);
-        AddPart(PrimitiveType.Cube, "Left boot", new Vector3(-.16f, .09f, .08f), new Vector3(.24f, .16f, .37f), dark, out _);
-        AddPart(PrimitiveType.Cube, "Right boot", new Vector3(.16f, .09f, .08f), new Vector3(.24f, .16f, .37f), dark, out _);
-        for (int side = -1; side <= 1; side += 2)
-        {
-            for (int pouch = 0; pouch < 2; pouch++)
-                AddPart(PrimitiveType.Cube, "Magazine pouch", new Vector3(side * (.10f + pouch * .15f), .91f, .265f), new Vector3(.11f, .20f, .055f), dark, out _);
-            AddPart(PrimitiveType.Cube, "Knee pad", new Vector3(side * .16f, .43f, .13f), new Vector3(.18f, .17f, .07f), vest, out _);
-            AddPart(PrimitiveType.Cube, "Shoulder pad", new Vector3(side * .43f, 1.29f, .02f), new Vector3(.25f, .22f, .27f), vest, out _);
-        }
-        AddPart(PrimitiveType.Cube, "Chest straps", new Vector3(0, 1.08f, .255f), new Vector3(.40f, .055f, .028f), metal, out _);
-    }
-
-    private Transform AddPart(PrimitiveType type, string partName, Vector3 localPos, Vector3 scale, Material material, out Renderer renderer)
-    {
-        GameObject part = GameObject.CreatePrimitive(type);
+        GameObject part = GameObject.CreatePrimitive(shape);
         part.name = partName;
-        part.transform.SetParent(transform, false);
-        part.transform.localPosition = localPos;
+        part.transform.SetParent(parent, false);
+        part.transform.localPosition = position;
         part.transform.localScale = scale;
-        Collider col = part.GetComponent<Collider>();
-        if (col != null) Destroy(col);
-        renderer = part.GetComponent<Renderer>();
-        renderer.material = material;
-        return part.transform;
+        Collider collider = part.GetComponent<Collider>();
+        if (collider != null) Destroy(collider);
+        part.GetComponent<Renderer>().material = material;
+        return part;
     }
 
-    private void Update()
+    private void BuildViewModel()
     {
-        if (IsDead) return;
-        if (player == null && SandboxGame.Instance != null && SandboxGame.Instance.Player != null)
-            player = SandboxGame.Instance.Player.transform;
-        if (player == null) return;
+        if (viewModelRoot == null) return;
+        for (int i = viewModelRoot.childCount - 1; i >= 0; i--) Destroy(viewModelRoot.GetChild(i).gameObject);
 
-        float distance = Vector3.Distance(transform.position, player.position);
-        if (distance < 18f && !handsUp && Random.value < Time.deltaTime * .12f) fleeing = true;
-        if (fleeing && Time.time > fleeTime) fleeing = false;
+        // Built-in mesh parts make this visible immediately; it does not depend on running Blender.
+        Material sleeve = CreateMaterial("Viewmodel olive sleeves", new Color(.20f, .24f, .16f));
+        Material glove = CreateMaterial("Viewmodel dark gloves", new Color(.055f, .065f, .06f));
+        Material metal = CreateMaterial("Viewmodel gun steel", new Color(.13f, .15f, .16f), .68f);
+        Material polymer = CreateMaterial("Viewmodel black polymer", new Color(.07f, .08f, .07f));
+        Material wood = CreateMaterial("Viewmodel walnut", new Color(.27f, .13f, .06f));
+        Material brass = CreateMaterial("Viewmodel brass", new Color(.55f, .36f, .12f), .48f);
 
-        Vector3 direction = Vector3.zero;
-        if (fleeing && distance > .1f) { direction = (transform.position - player.position).normalized; movementSpeed = 4.2f; }
-        else if (following && distance > 2f) { direction = (player.position - transform.position).normalized; movementSpeed = 2.4f; }
-        else movementSpeed = 2.6f;
-
-        if (direction.sqrMagnitude > .01f)
+        AddViewPart(viewModelRoot, PrimitiveType.Capsule, "Left sleeve", new Vector3(-.39f, -.34f, -.08f), new Vector3(.19f, .20f, .50f), sleeve);
+        AddViewPart(viewModelRoot, PrimitiveType.Capsule, "Right sleeve", new Vector3(.39f, -.31f, .02f), new Vector3(.19f, .20f, .50f), sleeve);
+        AddViewPart(viewModelRoot, PrimitiveType.Cube, "Left glove palm", new Vector3(-.24f, -.23f, .19f), new Vector3(.16f, .10f, .19f), glove);
+        AddViewPart(viewModelRoot, PrimitiveType.Cube, "Right glove palm", new Vector3(.24f, -.21f, .25f), new Vector3(.16f, .10f, .19f), glove);
+        for (int finger = 0; finger < 4; finger++)
         {
-            transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(direction), Time.deltaTime * 6f);
-            controller.Move(direction * movementSpeed * Time.deltaTime);
+            float offset = (finger - 1.5f) * .034f;
+            AddViewPart(viewModelRoot, PrimitiveType.Capsule, "Left glove finger " + finger, new Vector3(-.24f + offset, -.23f, .30f), new Vector3(.035f, .035f, .11f), glove);
+            AddViewPart(viewModelRoot, PrimitiveType.Capsule, "Right glove finger " + finger, new Vector3(.24f + offset, -.21f, .36f), new Vector3(.035f, .035f, .11f), glove);
         }
-        controller.Move(Vector3.down * 2f * Time.deltaTime);
-        UpdatePose();
-    }
 
-    private void UpdatePose()
-    {
-        if (leftArm == null || rightArm == null) return;
-        leftArm.localRotation = Quaternion.Euler(handsUp ? -145f : 0f, 0f, 0f);
-        rightArm.localRotation = Quaternion.Euler(handsUp ? -145f : 0f, 0f, 0f);
-        leftArm.localPosition = handsUp ? new Vector3(-.32f, 1.40f, .10f) : new Vector3(-.43f, 1.06f, 0f);
-        rightArm.localPosition = handsUp ? new Vector3(.32f, 1.40f, .10f) : new Vector3(.43f, 1.06f, 0f);
-    }
+        Transform gun = new GameObject("Visible " + weapons[weaponIndex]).transform;
+        gun.SetParent(viewModelRoot, false);
+        gun.localPosition = new Vector3(.06f, -.13f, .38f);
+        bool pistol = weaponIndex == 1 || weaponIndex == 2;
+        float size = weaponIndex == 4 || weaponIndex == 5 ? 1.25f : pistol ? .72f : 1f;
+        gun.localScale = Vector3.one * size;
 
-    public void OnThreat()
-    {
-        if (IsDead) return;
-        if (Random.value < .58f) { fleeing = true; fleeTime = Time.time + 6f; }
-        else { handsUp = true; fleeing = false; }
-    }
-
-    public void TryCommand(int command)
-    {
-        if (Random.value > .9f) return;
-        handsUp = false;
-        switch (command)
+        if (pistol)
         {
-            case 0: following = true; fleeing = false; break;
-            case 1: following = false; fleeing = false; break;
-            case 2:
-                following = false;
-                fleeing = false;
-                if (player != null) transform.position = player.position + player.forward * 2f;
-                break;
-            case 3: following = false; fleeing = false; handsUp = true; break;
-            case 4: following = false; fleeing = false; break;
+            AddViewPart(gun, PrimitiveType.Cube, "Pistol slide", new Vector3(0, .04f, .04f), new Vector3(.17f, .13f, .31f), metal);
+            AddViewPart(gun, PrimitiveType.Cube, "Pistol grip", new Vector3(0, -.10f, -.08f), new Vector3(.13f, .19f, .12f), polymer);
+            GameObject pistolBarrel = AddViewPart(gun, PrimitiveType.Cylinder, "Pistol barrel", new Vector3(0, .04f, .23f), new Vector3(.045f, .045f, .25f), metal);
+            pistolBarrel.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            AddViewPart(gun, PrimitiveType.Cube, "Pistol front sight", new Vector3(0, .12f, .17f), new Vector3(.025f, .04f, .025f), brass);
+        }
+        else if (weaponIndex == 4)
+        {
+            GameObject tube = AddViewPart(gun, PrimitiveType.Cylinder, "Rocket launcher tube", new Vector3(0, 0f, .18f), new Vector3(.23f, .23f, .78f), polymer);
+            tube.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            AddViewPart(gun, PrimitiveType.Cylinder, "Rocket nose", new Vector3(0, 0f, .62f), new Vector3(.17f, .17f, .24f), brass).transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            AddViewPart(gun, PrimitiveType.Cube, "Launcher grip", new Vector3(0, -.18f, -.12f), new Vector3(.11f, .18f, .12f), polymer);
+        }
+        else
+        {
+            AddViewPart(gun, PrimitiveType.Cube, "Rifle receiver", Vector3.zero, new Vector3(.20f, .15f, .39f), metal);
+            AddViewPart(gun, PrimitiveType.Cube, "Top cover", new Vector3(0, .082f, -.015f), new Vector3(.18f, .035f, .29f), weaponIndex == 0 ? wood : polymer);
+            GameObject barrel = AddViewPart(gun, PrimitiveType.Cylinder, "Rifle barrel", new Vector3(0, .01f, .35f), new Vector3(.045f, .045f, .58f), metal);
+            barrel.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            AddViewPart(gun, PrimitiveType.Cube, "Handguard", new Vector3(0, -.015f, .22f), new Vector3(.16f, .105f, .22f), weaponIndex == 0 ? wood : polymer);
+            AddViewPart(gun, PrimitiveType.Cube, "Stock", new Vector3(0, .01f, -.34f), new Vector3(.13f, .13f, .27f), weaponIndex == 0 ? wood : polymer);
+            AddViewPart(gun, PrimitiveType.Cube, "Grip", new Vector3(0, -.14f, -.06f), new Vector3(.09f, .19f, .10f), polymer);
+            AddViewPart(gun, PrimitiveType.Cube, "Magazine", new Vector3(0, -.17f, .08f), new Vector3(.115f, .24f, .10f), polymer);
+            AddViewPart(gun, PrimitiveType.Cube, "Rear sight", new Vector3(0, .13f, -.19f), new Vector3(.045f, .06f, .03f), brass);
+            if (weaponIndex == 3)
+                AddViewPart(gun, PrimitiveType.Cylinder, "Sniper scope", new Vector3(0, .19f, -.01f), new Vector3(.075f, .075f, .27f), metal).transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            if (weaponIndex == 5)
+            {
+                for (int i = 0; i < 6; i++)
+                {
+                    float angle = i * Mathf.PI / 3f;
+                    GameObject rotary = AddViewPart(gun, PrimitiveType.Cylinder, "Minigun barrel " + i, new Vector3(Mathf.Cos(angle) * .07f, Mathf.Sin(angle) * .07f, .52f), new Vector3(.025f, .025f, .60f), metal);
+                    rotary.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+                }
+            }
+            if (weaponIndex == 6)
+                AddViewPart(gun, PrimitiveType.Cube, "Shotgun pump", new Vector3(0, -.07f, .22f), new Vector3(.18f, .08f, .20f), polymer);
         }
     }
 
-    public void TakeDamage(float amount, string source)
+    private static AudioClip CreateGunshotClip()
     {
-        if (IsDead) return;
-        Health = Mathf.Max(0f, Health - amount);
-        if (source != "explosion") OnThreat();
-        if (Health <= 0f) Die();
+        const int sampleRate = 22050;
+        const int sampleCount = 6600;
+        float[] samples = new float[sampleCount];
+        for (int i = 0; i < sampleCount; i++)
+        {
+            float t = (float)i / sampleRate;
+            float envelope = Mathf.Exp(-t * 35f);
+            float low = Mathf.Sin(2f * Mathf.PI * (95f - t * 38f) * t) * .45f;
+            float crack = (Random.value * 2f - 1f) * .42f;
+            samples[i] = (low + crack) * envelope;
+        }
+        AudioClip clip = AudioClip.Create("Procedural gunshot", sampleCount, 1, sampleRate, false);
+        clip.SetData(samples, 0);
+        return clip;
     }
 
-    private void Die()
+    private void Fire()
     {
-        IsDead = true;
-        handsUp = false;
-        following = false;
-        if (controller != null) controller.enabled = false;
-        transform.rotation = Quaternion.Euler(90f, transform.eulerAngles.y, 0f);
-        transform.position += Vector3.up * .25f;
-        if (bodyRenderer != null) bodyRenderer.material.color = new Color(.25f, .25f, .25f);
+        if (Time.time < nextShot) return;
+        nextShot = Time.time + cooldown[weaponIndex];
+        if (weaponIndex != 4 && ammo <= 0) { Reload(); return; }
+        if (weaponIndex != 4) ammo--;
+        if (audioSource != null && gunshotClip != null) audioSource.PlayOneShot(gunshotClip, weaponIndex == 4 ? .95f : .65f);
+        recoil += weaponIndex == 3 ? 2.8f : weaponIndex == 4 ? 3.5f : .8f;
+
+        int pellets = weaponIndex == 6 ? 8 : 1;
+        for (int i = 0; i < pellets; i++)
+        {
+            Vector3 direction = view.transform.forward;
+            if (weaponIndex == 6) direction = Quaternion.Euler(Random.Range(-4f, 4f), Random.Range(-4f, 4f), 0f) * direction;
+            float range = weaponIndex == 3 ? 180f : 100f;
+            if (Physics.Raycast(view.transform.position, direction, out RaycastHit hit, range))
+            {
+                SandboxNpc npc = hit.collider.GetComponentInParent<SandboxNpc>();
+                if (npc != null) npc.TakeDamage(damage[weaponIndex], weaponIndex == 3 ? "sniper" : "gun");
+                if (weaponIndex == 4) Explode(hit.point, 8f, damage[weaponIndex]);
+            }
+            else if (weaponIndex == 4) Explode(view.transform.position + direction * 45f, 8f, damage[weaponIndex]);
+        }
+    }
+
+    private void Equip(int index)
+    {
+        weaponIndex = index;
+        WeaponName = weapons[index];
+        magazineSize = index == 5 ? 100 : index == 3 ? 5 : index == 4 ? 1 : index == 6 ? 8 : 30;
+        ammo = magazineSize;
+        BuildViewModel();
+    }
+
+    private void Reload()
+    {
+        magazineSize = weaponIndex == 5 ? 100 : weaponIndex == 3 ? 5 : weaponIndex == 4 ? 1 : weaponIndex == 6 ? 8 : 30;
+        ammo = magazineSize;
+    }
+
+    public SandboxNpc GetAimedNpc()
+    {
+        if (view != null && Physics.Raycast(view.transform.position, view.transform.forward, out RaycastHit hit, 80f))
+            return hit.collider.GetComponentInParent<SandboxNpc>();
+        return null;
+    }
+
+    private void ThrowGrenade()
+    {
+        GameObject grenade = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+        grenade.name = "Grenade";
+        grenade.transform.position = view.transform.position + view.transform.forward * .8f;
+        grenade.transform.localScale = Vector3.one * .25f;
+        grenade.GetComponent<Renderer>().material.color = new Color(.2f, .25f, .16f);
+        Rigidbody body = grenade.AddComponent<Rigidbody>();
+        body.mass = .5f;
+        body.AddForce(view.transform.forward * 9f + Vector3.up * 4f, ForceMode.VelocityChange);
+        grenade.AddComponent<SandboxGrenade>();
+    }
+
+    public static void Explode(Vector3 position, float radius, float damageAmount)
+    {
+        GameObject flash = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+        flash.name = "Explosion";
+        flash.transform.position = position;
+        flash.transform.localScale = Vector3.one * .3f;
+        flash.GetComponent<Renderer>().material.color = new Color(1f, .42f, .08f);
+        Destroy(flash, .25f);
+        foreach (Collider col in Physics.OverlapSphere(position, radius))
+        {
+            SandboxNpc npc = col.GetComponentInParent<SandboxNpc>();
+            if (npc == null) continue;
+            float distance = Vector3.Distance(position, npc.transform.position);
+            npc.TakeDamage(Mathf.RoundToInt(damageAmount * (1f - Mathf.Clamp01(distance / radius))), "explosion");
+        }
     }
 }
 
-/// <summary>World-projected ID and colored health bar, drawn independently for every NPC.</summary>
-public sealed class SandboxNpcHealthTag : MonoBehaviour
+public sealed class SandboxGrenade : MonoBehaviour
 {
-    private SandboxNpc npc;
-    private GUIStyle labelStyle;
-    private void Awake() { npc = GetComponent<SandboxNpc>(); }
-
-    private void OnGUI()
+    private float fuse = 2.2f;
+    private void Update()
     {
-        if (npc == null || Camera.main == null || SandboxGame.Instance == null || SandboxGame.Instance.CurrentScreen != SandboxGame.Screen.Playing) return;
-        Vector3 world = npc.transform.position + Vector3.up * (npc.IsDead ? .45f : 2.25f);
-        Vector3 point = Camera.main.WorldToScreenPoint(world);
-        if (point.z <= 0f) return;
-        float x = point.x, y = UnityEngine.Screen.height - point.y;
-        Rect back = new Rect(x - 42f, y - 5f, 84f, 31f);
-        GUI.color = new Color(.02f, .025f, .03f, .9f);
-        GUI.DrawTexture(back, Texture2D.whiteTexture);
-        GUI.color = Color.white;
-
-        Color status = npc.IsDead ? new Color(.42f, .43f, .45f) : npc.Health > 66f ? new Color(.20f, .92f, .30f) : npc.Health > 30f ? new Color(1f, .72f, .12f) : new Color(.95f, .16f, .13f);
-        Rect barBack = new Rect(x - 35f, y + 15f, 70f, 6f);
-        GUI.color = new Color(.12f, .12f, .12f, 1f);
-        GUI.DrawTexture(barBack, Texture2D.whiteTexture);
-        GUI.color = status;
-        GUI.DrawTexture(new Rect(barBack.x, barBack.y, barBack.width * (npc.IsDead ? 0f : Mathf.Clamp01(npc.Health / 100f)), barBack.height), Texture2D.whiteTexture);
-        GUI.color = Color.white;
-        if (labelStyle == null)
+        fuse -= Time.deltaTime;
+        if (fuse <= 0f)
         {
-            labelStyle = new GUIStyle(GUI.skin.label);
-            labelStyle.alignment = TextAnchor.MiddleCenter;
-            labelStyle.fontSize = 13;
-            labelStyle.fontStyle = FontStyle.Bold;
+            SandboxPlayer.Explode(transform.position, 9f, 100f);
+            Destroy(gameObject);
         }
-        labelStyle.normal.textColor = status;
-        GUI.Label(new Rect(x - 40f, y - 5f, 80f, 20f), npc.IsDead ? "#" + npc.Id + "  DEAD" : "#" + npc.Id + "  " + Mathf.CeilToInt(npc.Health) + " HP", labelStyle);
     }
 }

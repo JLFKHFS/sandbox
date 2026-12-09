@@ -1,29 +1,20 @@
-# Ragdoll Sandbox (Unity + Blender prototype)
+# Ragdoll Sandbox
 
-A playable first-person sandbox foundation. The repository includes a Blender Python asset generator for detailed first-person arms, seven weapon viewmodels, and a tactical NPC model. The generated FBX files are loaded by Unity from `Assets/Resources/Generated`.
+The game is a Unity prototype. First-person arms, guns, NPC equipment and gunshot sound are created by the runtime scripts; they do not depend on an external Blender export, prefabs, or files under `Resources`.
 
-## Generate the models
+## Open and run
 
-1. Install Blender 3.6 or newer.
-2. Open a terminal in the project root and run:
-   - Windows: `blender --background --python Tools/Blender/generate_viewmodels.py`
-   - Or open Blender, switch to the **Scripting** workspace, load `Tools/Blender/generate_viewmodels.py`, and click **Run Script**.
-3. Wait for the FBX files to appear under `Assets/Resources/Generated` and for Unity to finish importing them.
-4. Return to Unity and press Play. The first-person arms and selected weapon load automatically; NPCs use the generated model when spawned.
+1. Update the project to the latest `main` branch (`git pull origin main`) or download the repository ZIP again.
+2. Open the repository folder in Unity Hub and wait until Unity finishes compiling and importing.
+3. Press **Play**, click **PLAY**, choose a map, and enter the Game view.
+4. Click the Game view so it captures keyboard and mouse input. Press **P** to spawn an NPC; use **1–7** to change weapons and left mouse button to fire.
 
-The generator creates named, beveled mesh parts and PBR materials for sleeves, gloves, firearm receivers, stocks, barrels, sights, magazines, and attachments. It exports AK-47, Glock, Desert Eagle, sniper rifle, RPG, minigun, shotgun, and `Sandbox_NPC.fbx`. These are original stylized prototype meshes, not photogrammetry or PUBG assets; edit the script in Blender to adjust proportions, details, and materials.
+## Controls
 
-## Run the game
+- **WASD** move; **Mouse** look; **Space** jump; **Left Shift** sprint.
+- **Left mouse** fire; **R** reload; **1–7** switch weapon; **G** throw a grenade.
+- **P** spawn NPC; **Tab** interact with the NPC under the crosshair; **H** toggle help; **Esc** return to menu.
 
-Use Unity 6 or a recent Unity LTS release. Add this repository folder in Unity Hub, wait for import, and press Play in an empty scene. The bootstrap creates the menu automatically.
+The first-person arms and selected weapon are built as child objects of the runtime camera. NPCs are built when spawned. Health ID labels are projected above NPCs while they are on screen. Firing synthesizes a short placeholder gunshot clip in Unity; it is not a recorded realistic weapon sound.
 
-## Features and controls
-
-- Main menu, five selectable environments, basic first-person movement and jump.
-- **WASD** move, **Mouse** look, **Space** jump, **Shift** sprint.
-- **Left mouse** fire, **R** reload, **1–7** select weapon, **G** throw grenade.
-- **P** spawn NPC, **Tab** interact with the aimed NPC, **H** show controls, **Esc** return to menu.
-- Weapon firing adds camera kick; movement animates the viewmodel with sway and bob.
-- NPCs have simple flee/hands-up behavior, numbered health labels, and interaction requests.
-
-The visual assets are generated locally by Blender rather than committed as opaque FBX binaries. Blender and Unity both need to be installed; running the generator once is required for the detailed meshes to appear in-game. Without generated FBX files, the prototype remains playable with its simple placeholder NPCs.
+The `Tools/Blender/generate_viewmodels.py` script is optional and is not required for the in-game models. The prototype uses procedural meshes and is not PUBG-quality art or production audio.
