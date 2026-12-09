@@ -14,7 +14,7 @@ public sealed class SandboxGame : MonoBehaviour
     public bool HelpVisible { get; private set; }
 
     private readonly string[] maps = { "Green Hills", "Desert Outpost", "Snowfield", "Harbor", "Old Town" };
-    private readonly Color[] mapColors = { new Color(.28f,.48f,.25f), new Color(.66f,.49f,.28f), new Color(.72f,.82f,.9f), new Color(.25f,.42f,.5f), new Color(.45f,.39f,.32f) };
+    private readonly Color[] mapColors = { new Color(.28f,.48f,.25f), new Color(.66f,.49f,.28f), new Color(.72f,.82f,.9f), new Color(.25f,.39f,.32f), new Color(.45f,.39f,.32f) };
     private Material groundMaterial, propMaterial, npcMaterial;
 
     private void Awake()
@@ -29,8 +29,8 @@ public sealed class SandboxGame : MonoBehaviour
 
     private static Material MakeMaterial(Color color)
     {
-        Shader shader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
-        var material = shader != null ? new Material(shader) : new Material(Shader.Find("Sprites/Default"));
+        Shader shader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard") ?? Shader.Find("Sprites/Default");
+        var material = new Material(shader);
         material.color = color;
         return material;
     }
@@ -137,11 +137,9 @@ public sealed class SandboxGame : MonoBehaviour
         Npcs.Clear();
         if(Player!=null) Destroy(Player.gameObject);
         Player=null;
-
         foreach(var go in Object.FindObjectsByType<GameObject>(FindObjectsSortMode.None))
         {
-            if(go.name=="Sun" || go.name=="Terrain" || go.name=="Map prop" || go.name=="Tree trunk" || go.name=="Tree canopy" || go.name=="Grenade" || go.name=="Explosion")
-                Destroy(go);
+            if(go.name=="Sun" || go.name=="Terrain" || go.name=="Map prop" || go.name=="Tree trunk" || go.name=="Tree canopy" || go.name=="Grenade" || go.name=="Explosion") Destroy(go);
         }
     }
 
@@ -149,11 +147,13 @@ public sealed class SandboxGame : MonoBehaviour
     {
         GUI.skin.label.fontSize=18;
         GUI.skin.button.fontSize=20;
+        int sw=UnityEngine.Screen.width, sh=UnityEngine.Screen.height;
+
         if(CurrentScreen==Screen.MainMenu)
         {
             DrawBackdrop("RAGDOLL SANDBOX", "A self-contained Unity sandbox prototype");
-            if(GUI.Button(new Rect(Screen.width/2-130,Screen.height/2+15,260,58),"PLAY")) CurrentScreen=Screen.Maps;
-            if(GUI.Button(new Rect(Screen.width/2-130,Screen.height/2+85,260,52),"EXIT")) Application.Quit();
+            if(GUI.Button(new Rect(sw/2-130,sh/2+15,260,58),"PLAY")) CurrentScreen=Screen.Maps;
+            if(GUI.Button(new Rect(sw/2-130,sh/2+85,260,52),"EXIT")) Application.Quit();
         }
         else if(CurrentScreen==Screen.Maps)
         {
@@ -161,10 +161,10 @@ public sealed class SandboxGame : MonoBehaviour
             for(int i=0;i<maps.Length;i++)
             {
                 int col=i%2, row=i/2;
-                float x=Screen.width/2-250+col*260, y=Screen.height/2-100+row*78;
+                float x=sw/2-250+col*260, y=sh/2-100+row*78;
                 if(GUI.Button(new Rect(x,y,240,60),maps[i])) StartMap(i);
             }
-            if(GUI.Button(new Rect(Screen.width/2-100,Screen.height-90,200,48),"BACK")) CurrentScreen=Screen.MainMenu;
+            if(GUI.Button(new Rect(sw/2-100,sh-90,200,48),"BACK")) CurrentScreen=Screen.MainMenu;
         }
         else DrawGameUI();
     }
@@ -172,24 +172,25 @@ public sealed class SandboxGame : MonoBehaviour
     private void DrawBackdrop(string title,string subtitle)
     {
         GUI.color=new Color(.035f,.055f,.075f,.96f);
-        GUI.DrawTexture(new Rect(0,0,Screen.width,Screen.height),Texture2D.whiteTexture);
+        GUI.DrawTexture(new Rect(0,0,UnityEngine.Screen.width,UnityEngine.Screen.height),Texture2D.whiteTexture);
         GUI.color=Color.white;
         GUI.skin.label.alignment=TextAnchor.MiddleCenter;
         GUI.skin.label.fontSize=40;
-        GUI.Label(new Rect(0,Screen.height/2-160,Screen.width,65),title);
+        GUI.Label(new Rect(0,UnityEngine.Screen.height/2-160,UnityEngine.Screen.width,65),title);
         GUI.skin.label.fontSize=18;
-        GUI.Label(new Rect(0,Screen.height/2-98,Screen.width,35),subtitle);
+        GUI.Label(new Rect(0,UnityEngine.Screen.height/2-98,UnityEngine.Screen.width,35),subtitle);
         GUI.skin.label.alignment=TextAnchor.UpperLeft;
     }
 
     private void DrawGameUI()
     {
+        int sw=UnityEngine.Screen.width, sh=UnityEngine.Screen.height;
         GUI.color=new Color(0,0,0,.62f);
         GUI.DrawTexture(new Rect(12,12,300,90),Texture2D.whiteTexture);
         GUI.color=Color.white;
         GUI.Label(new Rect(24,18,280,28),MapName+"  |  NPCs: "+Npcs.Count);
         GUI.Label(new Rect(24,52,280,28),Player != null ? Player.WeaponName+"  ["+Player.AmmoText+"]" : "");
-        GUI.Label(new Rect(Screen.width/2-12,Screen.height/2-20,28,40),"+");
+        GUI.Label(new Rect(sw/2-12,sh/2-20,28,40),"+");
 
         foreach(var npc in Npcs)
         {
@@ -199,7 +200,7 @@ public sealed class SandboxGame : MonoBehaviour
             Color c=npc.IsDead?Color.gray:(npc.Health>66?new Color(.25f,1f,.35f):npc.Health>30?new Color(1f,.78f,.15f):new Color(1f,.18f,.15f));
             GUI.color=c;
             GUI.skin.label.alignment=TextAnchor.MiddleCenter;
-            GUI.Label(new Rect(screen.x-60,Screen.height-screen.y-14,120,26),npc.IsDead?"#"+npc.Id+"  DEAD":"#"+npc.Id+"  "+Mathf.CeilToInt(npc.Health)+" HP");
+            GUI.Label(new Rect(screen.x-60,sh-screen.y-14,120,26),npc.IsDead?"#"+npc.Id+"  DEAD":"#"+npc.Id+"  "+Mathf.CeilToInt(npc.Health)+" HP");
             GUI.color=Color.white;
         }
         GUI.skin.label.alignment=TextAnchor.UpperLeft;
@@ -207,9 +208,9 @@ public sealed class SandboxGame : MonoBehaviour
         if(HelpVisible)
         {
             GUI.color=new Color(.02f,.03f,.04f,.93f);
-            GUI.DrawTexture(new Rect(Screen.width-360,20,340,290),Texture2D.whiteTexture);
+            GUI.DrawTexture(new Rect(sw-360,20,340,290),Texture2D.whiteTexture);
             GUI.color=Color.white;
-            GUI.Label(new Rect(Screen.width-342,32,320,270),"CONTROLS\nWASD — move   Mouse — look\nSpace — jump   Shift — sprint\nLMB — fire   R — reload\n1–7 — change weapon\nG — throw grenade\nP — spawn NPC\nTab — interact with aimed NPC\nH — toggle this help\nEsc — return to menu");
+            GUI.Label(new Rect(sw-342,32,320,270),"CONTROLS\nWASD — move   Mouse — look\nSpace — jump   Shift — sprint\nLMB — fire   R — reload\n1–7 — change weapon\nG — throw grenade\nP — spawn NPC\nTab — interact with aimed NPC\nH — toggle this help\nEsc — return to menu");
         }
 
         if(TargetNpc!=null && TargetNpc.InteractionOpen && !TargetNpc.IsDead) DrawInteraction(TargetNpc);
@@ -217,20 +218,21 @@ public sealed class SandboxGame : MonoBehaviour
 
     private void DrawInteraction(SandboxNpc npc)
     {
+        int sw=UnityEngine.Screen.width, sh=UnityEngine.Screen.height;
         GUI.color=new Color(0,0,0,.9f);
-        GUI.DrawTexture(new Rect(Screen.width/2-170,Screen.height/2+45,340,230),Texture2D.whiteTexture);
+        GUI.DrawTexture(new Rect(sw/2-170,sh/2+45,340,230),Texture2D.whiteTexture);
         GUI.color=Color.white;
-        GUI.Label(new Rect(Screen.width/2-150,Screen.height/2+52,300,35),"NPC #"+npc.Id+" — INTERACTION");
+        GUI.Label(new Rect(sw/2-150,sh/2+52,300,35),"NPC #"+npc.Id+" — INTERACTION");
         string[] commands={"Follow me","Stay here","Move to me","Hands up","Stop / relax"};
         for(int i=0;i<commands.Length;i++)
-            if(GUI.Button(new Rect(Screen.width/2-145,Screen.height/2+91+i*35,290,31),commands[i]))
+            if(GUI.Button(new Rect(sw/2-145,sh/2+91+i*35,290,31),commands[i]))
             {
                 npc.TryCommand(i);
                 npc.InteractionOpen=false;
                 Cursor.lockState=CursorLockMode.Locked;
                 Cursor.visible=false;
             }
-        if(GUI.Button(new Rect(Screen.width/2-70,Screen.height/2+268,140,30),"CLOSE"))
+        if(GUI.Button(new Rect(sw/2-70,sh/2+268,140,30),"CLOSE"))
         {
             npc.InteractionOpen=false;
             Cursor.lockState=CursorLockMode.Locked;
