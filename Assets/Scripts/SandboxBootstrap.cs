@@ -6,7 +6,7 @@ public sealed class SandboxBootstrap : MonoBehaviour
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     private static void CreateGame()
     {
-        if (FindObjectOfType<SandboxGame>() != null) return;
+        if (Object.FindFirstObjectByType<SandboxGame>() != null) return;
         new GameObject("Sandbox Game").AddComponent<SandboxGame>();
     }
 }

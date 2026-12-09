@@ -29,9 +29,10 @@ public sealed class SandboxGame : MonoBehaviour
 
     private static Material MakeMaterial(Color color)
     {
-        Shader shader = Shader.Find("Universal Render Pipeline/Lit");
-        if (shader == null) shader = Shader.Find("Standard");
-        var material = new Material(shader); material.color = color; return material;
+        Shader shader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+        var material = shader != null ? new Material(shader) : new Material(Shader.Find("Sprites/Default"));
+        material.color = color;
+        return material;
     }
 
     private void Update()
@@ -43,7 +44,12 @@ public sealed class SandboxGame : MonoBehaviour
         if (Input.GetKeyDown(KeyCode.Tab))
         {
             TargetNpc = Player != null ? Player.GetAimedNpc() : null;
-            if (TargetNpc != null) { TargetNpc.InteractionOpen = !TargetNpc.InteractionOpen; Cursor.lockState = TargetNpc.InteractionOpen ? CursorLockMode.None : CursorLockMode.Locked; Cursor.visible = TargetNpc.InteractionOpen; }
+            if (TargetNpc != null)
+            {
+                TargetNpc.InteractionOpen = !TargetNpc.InteractionOpen;
+                Cursor.lockState = TargetNpc.InteractionOpen ? CursorLockMode.None : CursorLockMode.Locked;
+                Cursor.visible = TargetNpc.InteractionOpen;
+            }
         }
         Npcs.RemoveAll(n => n == null);
     }
@@ -53,14 +59,27 @@ public sealed class SandboxGame : MonoBehaviour
         ClearWorld();
         MapName = maps[index];
         RenderSettings.ambientLight = new Color(.62f,.66f,.72f);
-        RenderSettings.fog = true; RenderSettings.fogColor = mapColors[index]; RenderSettings.fogDensity = .008f;
-        var sunObject = new GameObject("Sun"); var sun = sunObject.AddComponent<Light>(); sun.type = LightType.Directional; sun.intensity = 1.15f; sun.transform.rotation = Quaternion.Euler(48, -32, 0);
+        RenderSettings.fog = true;
+        RenderSettings.fogColor = mapColors[index];
+        RenderSettings.fogDensity = .008f;
+
+        var sunObject = new GameObject("Sun");
+        var sun = sunObject.AddComponent<Light>();
+        sun.type = LightType.Directional;
+        sun.intensity = 1.15f;
+        sun.transform.rotation = Quaternion.Euler(48, -32, 0);
+
         CreateBlock("Terrain", new Vector3(0,-.55f,0), new Vector3(180,1,180), mapColors[index]);
         BuildMapProps(index);
-        var playerObject = new GameObject("Player"); playerObject.transform.position = new Vector3(0, .1f, -5);
+
+        var playerObject = new GameObject("Player");
+        playerObject.transform.position = new Vector3(0, .1f, -5);
         Player = playerObject.AddComponent<SandboxPlayer>();
-        CurrentScreen = Screen.Playing; HelpVisible = false; SpawnedCount = 0;
-        Cursor.lockState = CursorLockMode.Locked; Cursor.visible = false;
+        CurrentScreen = Screen.Playing;
+        HelpVisible = false;
+        SpawnedCount = 0;
+        Cursor.lockState = CursorLockMode.Locked;
+        Cursor.visible = false;
     }
 
     private void BuildMapProps(int map)
@@ -77,26 +96,40 @@ public sealed class SandboxGame : MonoBehaviour
         {
             float x=Random.Range(-45f,45f), z=Random.Range(-45f,45f);
             if(Mathf.Abs(x)<7 && z<3) continue;
-            var tree=GameObject.CreatePrimitive(PrimitiveType.Cylinder); tree.name="Tree trunk"; tree.transform.position=new Vector3(x,1.5f,z); tree.transform.localScale=new Vector3(.65f,1.5f,.65f); tree.GetComponent<Renderer>().material=propMaterial;
-            var crown=GameObject.CreatePrimitive(PrimitiveType.Sphere); crown.name="Tree canopy"; crown.transform.position=new Vector3(x,4f,z); crown.transform.localScale=Vector3.one*3.1f; crown.GetComponent<Renderer>().material=groundMaterial;
+            CreatePrimitiveVisual("Tree trunk", PrimitiveType.Cylinder, new Vector3(x,1.5f,z), new Vector3(.65f,1.5f,.65f), propMaterial);
+            CreatePrimitiveVisual("Tree canopy", PrimitiveType.Sphere, new Vector3(x,4f,z), Vector3.one*3.1f, groundMaterial);
         }
+    }
+
+    private void CreatePrimitiveVisual(string name, PrimitiveType type, Vector3 position, Vector3 scale, Material material)
+    {
+        var obj=GameObject.CreatePrimitive(type);
+        obj.name=name;
+        obj.transform.position=position;
+        obj.transform.localScale=scale;
+        obj.GetComponent<Renderer>().material=material;
     }
 
     private void CreateBlock(string name, Vector3 position, Vector3 scale, Color color)
     {
-        var block=GameObject.CreatePrimitive(PrimitiveType.Cube); block.name=name; block.transform.position=position; block.transform.localScale=scale;
-        var mat=MakeMaterial(color); block.GetComponent<Renderer>().material=mat;
+        var block=GameObject.CreatePrimitive(PrimitiveType.Cube);
+        block.name=name;
+        block.transform.position=position;
+        block.transform.localScale=scale;
+        block.GetComponent<Renderer>().material=MakeMaterial(color);
     }
 
     public void SpawnNpc()
     {
         if(Player==null) return;
-        Vector3 p=Player.transform.position + Player.transform.forward*Random.Range(8f,13f) + Player.transform.right*Random.Range(-5f,5f); p.y=0;
-        var go=new GameObject("NPC #"+(++SpawnedCount)); go.transform.position=p;
-        var npc=go.AddComponent<SandboxNpc>(); npc.Initialize(SpawnedCount,npcMaterial); Npcs.Add(npc);
+        Vector3 p=Player.transform.position + Player.transform.forward*Random.Range(8f,13f) + Player.transform.right*Random.Range(-5f,5f);
+        p.y=0;
+        var go=new GameObject("NPC #"+(++SpawnedCount));
+        go.transform.position=p;
+        var npc=go.AddComponent<SandboxNpc>();
+        npc.Initialize(SpawnedCount,npcMaterial);
+        Npcs.Add(npc);
     }
-
-    public void SetTarget(SandboxNpc npc) { TargetNpc=npc; }
 
     private void ClearWorld()
     {
@@ -104,16 +137,21 @@ public sealed class SandboxGame : MonoBehaviour
         Npcs.Clear();
         if(Player!=null) Destroy(Player.gameObject);
         Player=null;
-        foreach(var go in GameObject.FindGameObjectsWithTag("Untagged"))
-            if(go.name=="Sun" || go.name=="Terrain" || go.name=="Map prop" || go.name=="Tree trunk" || go.name=="Tree canopy" || go.name=="Grenade") Destroy(go);
+
+        foreach(var go in Object.FindObjectsByType<GameObject>(FindObjectsSortMode.None))
+        {
+            if(go.name=="Sun" || go.name=="Terrain" || go.name=="Map prop" || go.name=="Tree trunk" || go.name=="Tree canopy" || go.name=="Grenade" || go.name=="Explosion")
+                Destroy(go);
+        }
     }
 
     private void OnGUI()
     {
-        GUI.skin.label.fontSize=18; GUI.skin.button.fontSize=20;
+        GUI.skin.label.fontSize=18;
+        GUI.skin.button.fontSize=20;
         if(CurrentScreen==Screen.MainMenu)
         {
-            DrawBackdrop("RAGDOLL SANDBOX", "A small, self-contained Unity sandbox prototype");
+            DrawBackdrop("RAGDOLL SANDBOX", "A self-contained Unity sandbox prototype");
             if(GUI.Button(new Rect(Screen.width/2-130,Screen.height/2+15,260,58),"PLAY")) CurrentScreen=Screen.Maps;
             if(GUI.Button(new Rect(Screen.width/2-130,Screen.height/2+85,260,52),"EXIT")) Application.Quit();
         }
@@ -122,7 +160,8 @@ public sealed class SandboxGame : MonoBehaviour
             DrawBackdrop("CHOOSE A MAP", "Five test locations — select one to start");
             for(int i=0;i<maps.Length;i++)
             {
-                int col=i%2, row=i/2; float x=Screen.width/2-250+col*260, y=Screen.height/2-100+row*78;
+                int col=i%2, row=i/2;
+                float x=Screen.width/2-250+col*260, y=Screen.height/2-100+row*78;
                 if(GUI.Button(new Rect(x,y,240,60),maps[i])) StartMap(i);
             }
             if(GUI.Button(new Rect(Screen.width/2-100,Screen.height-90,200,48),"BACK")) CurrentScreen=Screen.MainMenu;
@@ -132,44 +171,70 @@ public sealed class SandboxGame : MonoBehaviour
 
     private void DrawBackdrop(string title,string subtitle)
     {
-        GUI.color=new Color(.035f,.055f,.075f,.96f); GUI.DrawTexture(new Rect(0,0,Screen.width,Screen.height),Texture2D.whiteTexture); GUI.color=Color.white;
+        GUI.color=new Color(.035f,.055f,.075f,.96f);
+        GUI.DrawTexture(new Rect(0,0,Screen.width,Screen.height),Texture2D.whiteTexture);
+        GUI.color=Color.white;
         GUI.skin.label.alignment=TextAnchor.MiddleCenter;
-        GUI.skin.label.fontSize=40; GUI.Label(new Rect(0,Screen.height/2-160,Screen.width,65),title);
-        GUI.skin.label.fontSize=18; GUI.Label(new Rect(0,Screen.height/2-98,Screen.width,35),subtitle);
+        GUI.skin.label.fontSize=40;
+        GUI.Label(new Rect(0,Screen.height/2-160,Screen.width,65),title);
+        GUI.skin.label.fontSize=18;
+        GUI.Label(new Rect(0,Screen.height/2-98,Screen.width,35),subtitle);
         GUI.skin.label.alignment=TextAnchor.UpperLeft;
     }
 
     private void DrawGameUI()
     {
-        GUI.color=new Color(0,0,0,.62f); GUI.DrawTexture(new Rect(12,12,300,90),Texture2D.whiteTexture); GUI.color=Color.white;
+        GUI.color=new Color(0,0,0,.62f);
+        GUI.DrawTexture(new Rect(12,12,300,90),Texture2D.whiteTexture);
+        GUI.color=Color.white;
         GUI.Label(new Rect(24,18,280,28),MapName+"  |  NPCs: "+Npcs.Count);
         GUI.Label(new Rect(24,52,280,28),Player != null ? Player.WeaponName+"  ["+Player.AmmoText+"]" : "");
         GUI.Label(new Rect(Screen.width/2-12,Screen.height/2-20,28,40),"+");
+
         foreach(var npc in Npcs)
         {
-            if(npc==null) continue;
+            if(npc==null || Camera.main==null) continue;
             Vector3 screen=Camera.main.WorldToScreenPoint(npc.transform.position+Vector3.up*2.35f);
             if(screen.z<0) continue;
             Color c=npc.IsDead?Color.gray:(npc.Health>66?new Color(.25f,1f,.35f):npc.Health>30?new Color(1f,.78f,.15f):new Color(1f,.18f,.15f));
-            GUI.color=c; GUI.skin.label.alignment=TextAnchor.MiddleCenter;
+            GUI.color=c;
+            GUI.skin.label.alignment=TextAnchor.MiddleCenter;
             GUI.Label(new Rect(screen.x-60,Screen.height-screen.y-14,120,26),npc.IsDead?"#"+npc.Id+"  DEAD":"#"+npc.Id+"  "+Mathf.CeilToInt(npc.Health)+" HP");
             GUI.color=Color.white;
         }
         GUI.skin.label.alignment=TextAnchor.UpperLeft;
+
         if(HelpVisible)
         {
-            GUI.color=new Color(.02f,.03f,.04f,.93f); GUI.DrawTexture(new Rect(Screen.width-360,20,340,290),Texture2D.whiteTexture); GUI.color=Color.white;
+            GUI.color=new Color(.02f,.03f,.04f,.93f);
+            GUI.DrawTexture(new Rect(Screen.width-360,20,340,290),Texture2D.whiteTexture);
+            GUI.color=Color.white;
             GUI.Label(new Rect(Screen.width-342,32,320,270),"CONTROLS\nWASD — move   Mouse — look\nSpace — jump   Shift — sprint\nLMB — fire   R — reload\n1–7 — change weapon\nG — throw grenade\nP — spawn NPC\nTab — interact with aimed NPC\nH — toggle this help\nEsc — return to menu");
         }
+
         if(TargetNpc!=null && TargetNpc.InteractionOpen && !TargetNpc.IsDead) DrawInteraction(TargetNpc);
     }
 
     private void DrawInteraction(SandboxNpc npc)
     {
-        GUI.color=new Color(0,0,0,.9f); GUI.DrawTexture(new Rect(Screen.width/2-170,Screen.height/2+45,340,230),Texture2D.whiteTexture); GUI.color=Color.white;
+        GUI.color=new Color(0,0,0,.9f);
+        GUI.DrawTexture(new Rect(Screen.width/2-170,Screen.height/2+45,340,230),Texture2D.whiteTexture);
+        GUI.color=Color.white;
         GUI.Label(new Rect(Screen.width/2-150,Screen.height/2+52,300,35),"NPC #"+npc.Id+" — INTERACTION");
         string[] commands={"Follow me","Stay here","Move to me","Hands up","Stop / relax"};
-        for(int i=0;i<commands.Length;i++) if(GUI.Button(new Rect(Screen.width/2-145,Screen.height/2+91+i*35,290,31),commands[i])) { npc.TryCommand(i); npc.InteractionOpen=false; Cursor.lockState=CursorLockMode.Locked; Cursor.visible=false; }
-        if(GUI.Button(new Rect(Screen.width/2-70,Screen.height/2+268,140,30),"CLOSE")) { npc.InteractionOpen=false; Cursor.lockState=CursorLockMode.Locked; Cursor.visible=false; }
+        for(int i=0;i<commands.Length;i++)
+            if(GUI.Button(new Rect(Screen.width/2-145,Screen.height/2+91+i*35,290,31),commands[i]))
+            {
+                npc.TryCommand(i);
+                npc.InteractionOpen=false;
+                Cursor.lockState=CursorLockMode.Locked;
+                Cursor.visible=false;
+            }
+        if(GUI.Button(new Rect(Screen.width/2-70,Screen.height/2+268,140,30),"CLOSE"))
+        {
+            npc.InteractionOpen=false;
+            Cursor.lockState=CursorLockMode.Locked;
+            Cursor.visible=false;
+        }
     }
 }
